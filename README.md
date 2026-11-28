@@ -1,9 +1,4 @@
-> ⚠️ **已不再维护 / Archived — No longer maintained**
->
-> 本仓库已停止开发投入，仅作归档保留，不再接收功能更新或 issue。代码保持原样，仅供历史参考。
-> _This repository is no longer maintained. It is archived as-is for historical reference only._
-
-# B站视频下载助手 - Python桌面版 v2.1
+# B站视频下载助手 - Python桌面版 v2.2
 
 > 仓库：<https://gitee.com/siwpan/bilibili-helper-py> ｜ 许可：MIT（见 [LICENSE](LICENSE)）
 
@@ -21,6 +16,7 @@
 - ✅ **输入验证和错误提示**（新增 v2.1）
 - ✅ **结构化日志系统**（新增 v2.1）
 - ✅ **单元测试覆盖**（新增 v2.1）
+- ✅ **封面获取**（新增 v2.2）：单个/批量提取视频封面原图，支持链接/BV号/b23.tv短链，GUI 按钮与命令行 `cover.py` 双入口
 
 ---
 
@@ -89,6 +85,27 @@ python main.py
 - HTTP：`http://proxy:port`
 - HTTPS：`https://proxy:port`
 - 带认证：`http://user:pass@proxy:port`
+
+### 获取封面（v2.2 新增）
+
+不下载视频，只提取视频**封面原图**（1920×1080 等，去掉 CDN 缩略参数）。
+
+**GUI 方式**：输入框粘贴链接（支持多个，每行一个）→ 点击「获取封面」→ 封面保存到输出目录。
+
+**命令行方式**：
+
+```bash
+# 单个视频
+python cover.py BV1xx411c7mD
+python cover.py https://www.bilibili.com/video/BV1xx411c7mD
+python cover.py https://b23.tv/xxxxx            # 短链接自动跳转解析
+
+# 批量（自动限速，默认每个间隔 1 秒防风控）
+python cover.py BV1xx1 BV1xx2 BV1xx3 -o D:/covers
+```
+
+**技术说明**：走 B站官方公开接口 `api.bilibili.com/x/web-interface/view`（无需登录），
+自动获取 `buvid3` 匿名指纹规避 412 风控，命中 `-352/-412` 等风控码自动重取指纹重试一次。
 
 ---
 

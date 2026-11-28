@@ -51,6 +51,9 @@ from engine.bilibili_engine import (
     PLAYWRIGHT_AVAILABLE as PLAYWRIGHT_AVAILABLE,
 )
 
+# ---- 封面获取（v2.2 新增）----
+from engine.cover_fetcher import BilibiliCoverFetcher
+
 
 # ============================================================
 # GUI 主窗口
@@ -267,6 +270,9 @@ class MainWindow:
 
         self.btn_cancel = ttk.Button(frm_btn, text="取消下载", command=self.cancel_download, state="disabled")
         self.btn_cancel.pack(side="left", padx=(0, 10))
+
+        self.btn_cover = ttk.Button(frm_btn, text="获取封面", command=self.start_fetch_covers)
+        self.btn_cover.pack(side="left", padx=(0, 10))
 
         ttk.Button(frm_btn, text="打开输出文件夹", command=self.open_output_dir).pack(side="left", padx=(0, 10))
         ttk.Button(frm_btn, text="检查依赖", command=self.check_deps).pack(side="left")
@@ -580,6 +586,34 @@ class MainWindow:
             self.log("⚠️ 已发送取消请求...")
         else:
             self.log("⚠️ 当前无活跃下载")
+
+    # ---- 封面获取（v2.2 新增）----
+    def start_fetch_covers(self):
+        urls = self.get_urls()
+        if not urls:
+            messagebox.showwarning("提示", "请先输入视频链接或 BV 号！")
+            return
+
+        output_dir = self.config["output_dir"]
+        os.makedirs(output_dir, exist_ok=True)
+
+        self.set_ui_state(True)
+        self.btn_cover.config(state="disabled")
+        self.txt_log.delete("1.0", "end")
+        self.progress["value"] = 0
+        self.lbl_status.config(text="正在获取封面...")
+        logger.info(f"开始封面获取任务：{len(urls)} 个视频")
+
+        def worker():
+            fetcher = BilibiliCoverFetcher(log_callback=self.log, batch_interval=1.0)
+            results = fetcher.fetch_covers(urls, output_dir)
+            self.root.after(0, lambda: self.lbl_status.config(
+                text=f"封面获取完成：成功 {len(results)}/{len(urls)}"))
+            self.root.after(0, lambda: self.set_ui_state(False))
+            self.root.after(0, lambda: self.btn_cover.config(state="normal"))
+            logger.info(f"封面获取任务完成：{len(results)}/{len(urls)}")
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def open_output_dir(self):
         d = self.config["output_dir"]
