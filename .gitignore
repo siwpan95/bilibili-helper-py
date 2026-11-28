@@ -7,3 +7,6 @@ __pycache__/
 build/
 dist/
 output/
+
+# Playwright 登录态持久化 profile（含 Cookie，勿提交，2026-11-29）
+browser_profile/
