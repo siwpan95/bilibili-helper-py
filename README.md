@@ -107,6 +107,30 @@ python cover.py BV1xx1 BV1xx2 BV1xx3 -o D:/covers
 **技术说明**：走 B站官方公开接口 `api.bilibili.com/x/web-interface/view`（无需登录），
 自动获取 `buvid3` 匿名指纹规避 412 风控，命中 `-352/-412` 等风控码自动重取指纹重试一次。
 
+### 命令行下载（v2.2 新增）
+
+```bash
+# 无登录下载（B站对未登录会话限 480P）
+python download.py BV1MJySzUEDn
+
+# 登录一次（弹出浏览器手动登录，登录态保存到 browser_profile/）
+python download.py BV1MJySzUEDn --show-browser
+
+# 之后无头下载自动复用登录态（可拿 1080P / 会员视频）
+python download.py BV1MJySzUEDn -q 1080P
+
+# 批量 + 输出目录 + 代理
+python download.py BV1xx1 BV1xx2 -o D:/videos --proxy http://127.0.0.1:7890
+```
+
+**登录态持久化**：`--profile` 指定的目录（默认 `<仓根>/browser_profile`）保存浏览器
+profile，通过 `launch_persistent_context` 实现——首次 `--show-browser` 登录后，后续
+无头下载自动带上登录态。传 `--profile none` 可禁用。
+
+**技术细节**：播放数据获取已升级为「页面 `window.__playinfo__` 优先 + 网络拦截兜底」
+——持久化 profile 下 B站播放器的 `/playurl` 请求可能被 Service Worker 接管，
+纯网络监听拿不到；页面内嵌的 `__playinfo__` 两种模式均可靠。
+
 ---
 
 ## 🛠️ 技术架构

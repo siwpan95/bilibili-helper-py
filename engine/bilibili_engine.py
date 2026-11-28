@@ -329,7 +329,8 @@ class BilibiliEngine(BaseDownloadEngine):
         # 第一步：启动浏览器拦截视频数据
         self._status("正在启动浏览器获取视频数据...")
         data, page_title = self._fetch_video_data(
-            url, headless=headless, timeout=timeout, proxy_config=proxy_config
+            url, headless=headless, timeout=timeout, proxy_config=proxy_config,
+            user_data_dir=kwargs.get('user_data_dir'),
         )
 
         if data is None:
@@ -441,10 +442,14 @@ class BilibiliEngine(BaseDownloadEngine):
 
     # ---- 内部方法 ----
 
-    def _fetch_video_data(self, url, headless=True, timeout=30, proxy_config=None):
+    def _fetch_video_data(self, url, headless=True, timeout=30, proxy_config=None, user_data_dir=None):
         """
         启动浏览器访问视频页，拦截 /playurl API 响应。
         返回 (video_data_dict, page_title) 或 (None, None)
+
+        user_data_dir: 持久化浏览器 profile 目录（可选）。
+            提供时使用 launch_persistent_context，登录态（Cookie/LocalStorage）
+            会保存到该目录，后续无需重复登录（v2.2 新增，CLI 下载用）。
         """
         if not PLAYWRIGHT_AVAILABLE:
             self._log("❌ Playwright 未安装", 'error')
@@ -461,7 +466,8 @@ class BilibiliEngine(BaseDownloadEngine):
         timeout = validate_timeout(timeout)
 
         self._log(f"视频 ID：{video_id}")
-        logger.debug(f"_fetch_video_data: url={url}, headless={headless}, timeout={timeout}")
+        logger.debug(f"_fetch_video_data: url={url}, headless={headless}, timeout={timeout}, "
+                     f"user_data_dir={user_data_dir}")
 
         video_data = None
         page_title = None
@@ -469,28 +475,53 @@ class BilibiliEngine(BaseDownloadEngine):
         self._log("启动浏览器...")
         try:
             with sync_playwright() as pw:
-                # 启动浏览器，支持代理
-                launch_options = {'headless': headless}
-                if proxy_config:
-                    proxy_config_copy = proxy_config.copy()
+                context = None
+                browser = None
+                page = None
 
-                    # 添加认证信息（如果提供）
-                    if self._proxy_username and self._proxy_password:
-                        proxy_config_copy['username'] = self._proxy_username
-                        proxy_config_copy['password'] = self._proxy_password
-                        self._log(f"使用代理（带认证）：{proxy_config.get('server', '')}")
-                    else:
-                        self._log(f"使用代理：{proxy_config.get('server', '')}")
+                if user_data_dir:
+                    # ---- 持久化上下文模式：登录态保存在 user_data_dir ----
+                    os.makedirs(user_data_dir, exist_ok=True)
+                    ctx_options = {
+                        'headless': headless,
+                        'viewport': {"width": 1280, "height": 800},
+                        'user_agent': "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                                      "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                    }
+                    if proxy_config:
+                        proxy_config_copy = proxy_config.copy()
+                        if self._proxy_username and self._proxy_password:
+                            proxy_config_copy['username'] = self._proxy_username
+                            proxy_config_copy['password'] = self._proxy_password
+                        ctx_options['proxy'] = proxy_config_copy
 
-                    launch_options['proxy'] = proxy_config_copy
+                    context = pw.chromium.launch_persistent_context(user_data_dir, **ctx_options)
+                    # persistent context 自带一个默认页面
+                    page = context.pages[0] if context.pages else context.new_page()
+                    self._log(f"使用持久化 profile：{user_data_dir}")
+                else:
+                    # ---- 一次性上下文模式（原行为） ----
+                    launch_options = {'headless': headless}
+                    if proxy_config:
+                        proxy_config_copy = proxy_config.copy()
 
-                browser = pw.chromium.launch(**launch_options)
-                context = browser.new_context(
-                    viewport={"width": 1280, "height": 800},
-                    user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                               "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-                )
-                page = context.new_page()
+                        # 添加认证信息（如果提供）
+                        if self._proxy_username and self._proxy_password:
+                            proxy_config_copy['username'] = self._proxy_username
+                            proxy_config_copy['password'] = self._proxy_password
+                            self._log(f"使用代理（带认证）：{proxy_config.get('server', '')}")
+                        else:
+                            self._log(f"使用代理：{proxy_config.get('server', '')}")
+
+                        launch_options['proxy'] = proxy_config_copy
+
+                    browser = pw.chromium.launch(**launch_options)
+                    context = browser.new_context(
+                        viewport={"width": 1280, "height": 800},
+                        user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                                   "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                    )
+                    page = context.new_page()
 
                 # ---- 拦截 /playurl 响应 ----
                 def on_response(resp):
@@ -534,11 +565,29 @@ class BilibiliEngine(BaseDownloadEngine):
                 except Exception:
                     self._log("  （未检测到播放器 UI，继续等待 API 响应）", 'warning')
 
-                # ---- 等 API 响应（最多 15 秒）----
+                # ---- 等播放数据（最多 15 秒）----
+                # v2.2: 轮询 window.__playinfo__ 优先。持久化 profile 下
+                # Service Worker 可能接管 /playurl 请求，page.on("response")
+                # 监听不到，改从页面内嵌的全局播放数据直接取（两种模式通用）。
                 deadline = time.time() + 15
                 while time.time() < deadline:
                     if self.cancel_flag or video_data:
                         break
+                    try:
+                        raw = page.evaluate(
+                            "window.__playinfo__ ? JSON.stringify(window.__playinfo__) : null"
+                        )
+                        if raw:
+                            obj = json.loads(raw)
+                            # 结构兼容：{code,data:{...}} 或直接 {...}
+                            data = obj.get('data') if isinstance(obj.get('data'), dict) else obj
+                            if data.get('dash'):
+                                video_data = data
+                                self._log(f"✅ 从页面 __playinfo__ 获取播放数据"
+                                          f"（接口返回 quality={data.get('quality', '?')}）")
+                                break
+                    except Exception:
+                        pass  # 页面跳转中 evaluate 可能失败，忽略继续轮询
                     time.sleep(0.3)
 
                 # ---- 提取页面标题 ----
@@ -550,12 +599,19 @@ class BilibiliEngine(BaseDownloadEngine):
                 except Exception:
                     page_title = None
 
-                browser.close()
+                # 关闭（persistent 模式关 context 即保存登录态；普通模式关 browser）
+                try:
+                    if context is not None:
+                        context.close()
+                    if browser is not None:
+                        browser.close()
+                except Exception as e:
+                    logger.debug(f"浏览器关闭异常（忽略）：{e}")
 
             if video_data:
                 return video_data, page_title
 
-            self._log("⚠️ 未拦截到 /playurl 响应")
+            self._log("⚠️ 未获取到播放数据（网络拦截与页面 __playinfo__ 均未命中）")
             self._log("   建议：勾选「显示浏览器窗口」，手动登录后重试", 'warning')
             return None, None
 

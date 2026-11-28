@@ -14,6 +14,9 @@
   - 命中 HTTP 412 或业务码 `-352/-412/-509/-799` 时自动清指纹重试一次。
   - 支持完整链接 / 纯 BV 号 / `b23.tv` 短链（自动跟随跳转解析）；批量获取自动限速（默认 1s/个）。
 - 单元测试 `tests/test_cover_fetcher.py`（15 例，含风控重试 mock 用例）。
+- **命令行下载入口** `download.py`：清晰度/输出目录/代理/超时全参数化，支持登录态持久化（`--profile` + `--show-browser`）。
+- **引擎登录态持久化**（`bilibili_engine.py`）：`user_data_dir` 参数走 `launch_persistent_context`，登录态跨会话保存（修复 README 原先"登录状态会被保留"与实现不符的问题）。
+- **播放数据获取加固**：等待循环轮询页面 `window.__playinfo__` 优先、网络拦截兜底——持久化 profile 下 `/playurl` 请求可能被 Service Worker 接管导致监听失效，页面内嵌数据两种模式均可靠。
 - 撤销 README「已不再维护/Archived」归档横幅（2026-11-28 全哥指令，恢复维护）。
 
 ## [1.0.0] - 2026-08-27
