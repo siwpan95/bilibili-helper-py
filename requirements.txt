@@ -2,3 +2,7 @@
 requests
 socks
 yt_dlp
+
+# 2026-11-12 依赖治理补充（启动验证缺口）
+playwright
+pysocks
