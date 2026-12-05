@@ -1,0 +1,12 @@
+# 知识资产声明 —— bilibili-helper-py 仓（S4 收尾：最小声明，README 即唯一资产）
+schema: pkm/entry/v0
+repo: bilibili-helper-py
+role: 原 Chrome 扩展的独立桌面版本，基于 Playwright 浏览器自动化，可直接使用浏览器登录状态下载视频。
+owner: SIWPAN
+assets:
+  - path: README.md
+    kind: record
+    freshness: never
+    expires: never
+knowledge:
+  toolkit: none
